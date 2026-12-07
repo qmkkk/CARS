@@ -289,12 +289,12 @@ def isolate_intervals(poly, lo=Fraction(0), hi=Fraction(1), max_depth=400,
     return out, {"0": at0, "1": at1}
 
 
-def refine_interval(poly, a, b, max_iter=400, counter=None):
+def refine_interval(poly, a, b, max_iter=400, counter=None, *, min_width=Fraction(1, 2) ** 100):
     """Narrow the isolating interval (a,b) of a single root by bisection (exact)."""
     if counter is None:
         counter = SturmCounter(poly)
     for _ in range(max_iter):
-        if b - a < Fraction(1, 2) ** 100:
+        if b - a < min_width:
             return (a, b)
         m = (a + b) / 2
         if counter.is_root(m):

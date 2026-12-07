@@ -100,7 +100,7 @@ CARS/
 │       ├── tp2_cnf.py          CNF construction from miter BLIFs (pure Python)
 │       ├── tp2_eval.py         exact d-DNNF polynomial evaluator
 │       ├── tp2_round2.py       family regimes, certified root sort/merge, weak ranking
-│       ├── tp_synth_tests.py   T1–T11 correctness tests
+│       ├── tp_synth_tests.py   T1–T14 correctness tests
 │       ├── tp_smoke.py         S1–S5 smoke/regression checks
 │       ├── tp_paths.py         portable path resolution (PROJECT4_ROOT aware)
 │       └── cnf/                frozen 12-bit CNF/NNF bank (smoke-test inputs)
@@ -164,7 +164,7 @@ No build step. All frozen inputs and results are part of the repository.
 # 1. Show the frozen campaign state (expect 1396/1396 DONE, FAILED=0)
 python src/formal_runner.py --status
 
-# 2. Run the full correctness suite T1–T11 (certified-root/regime semantics)
+# 2. Run the full correctness suite T1–T14 (certified-root/regime semantics)
 python experiments/theory_probe/tp_synth_tests.py
 
 # 3. Run the smoke/regression checks S1–S5 (12-bit exhaustive-vs-compiled etc.)
@@ -258,7 +258,7 @@ On native Linux/macOS the runner invokes `d4` directly; on Windows it uses the
 All theory claims are validated against exact values; adversarial
 counterexample construction is part of the test suite.
 
-**T1–T11** (`experiments/theory_probe/tp_synth_tests.py`) — certified-root and
+**T1–T14** (`experiments/theory_probe/tp_synth_tests.py`) — certified-root and
 regime semantics, all exact:
 
 | test | property |
@@ -274,6 +274,16 @@ regime semantics, all exact:
 | T9 | real 64-bit slow-pair performance regression (exact semantics preserved) |
 | T10 | shared *rational* crossing root across three pairs (dedup) |
 | T11 | shared *irrational* crossing root (dedup via gcd, no float equality) |
+| T12 | midpoint tangency, with an identical-polynomial tie retained |
+| T13 | isolated tangency between two strict crossings |
+| T14 | successive point ties and strictly separated witness enclosures |
+
+A regime's reported ranking holds away from its isolated point ties.
+The witness starts at a rational point between the neighboring crossing
+enclosures. If two different metric polynomials agree there, move halfway
+toward the lower rational bound and try again. Distinct polynomials have
+only finitely many equalities, so this search terminates. Identical metric
+polynomials keep their tie, and tangencies remain in the point-event list.
 
 **S1–S5** (`experiments/theory_probe/tp_smoke.py`):
 - S1 gate-level vs. Verilog simulator equivalence (8 designs × 200 random inputs);
@@ -380,7 +390,7 @@ interior root `0.303626883785739420486452162361…`; the family analysis reports
     historical repository pointer (`ehw-fit/vacsem`); the resolvable upstream
     is `changmg/VACSEM` at the same commit (MIT);
   - timing numbers in the results/checkpoints reflect the original machine and
-    are informational only (no hard performance gates in T1–T11);
+    are informational only (no hard performance gates in T1–T14);
   - `reports/` are internal campaign records (in Chinese) and are committed for
     provenance; they may reference the original machine paths historically.
 

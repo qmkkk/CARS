@@ -148,8 +148,6 @@ def certified_sort_and_merge(cross_items, max_refine=300):
     items = [dict(it) for it in cross_items]
     for it in items:
         it["info_list"] = [it["info"]]
-    _l_sym = _sp.symbols("l")
-
     def _same_root(it_i, it_j):
         """Exact equality test on overlap of two intervals; returns True iff
         both isolate the SAME algebraic root."""
@@ -159,10 +157,17 @@ def certified_sort_and_merge(cross_items, max_refine=300):
         g = _sp.gcd(it_i["poly"], it_j["poly"])
         if g == 1:
             return False
-        gp = _sp.Poly(g, _l_sym)
         if lo == hi:
-            return gp.eval(lo) == 0
-        return _count_open(gp, lo, hi) == 1
+            return g.eval(lo) == 0
+        return _count_open(g, lo, hi) == 1
+
+    def _refine_enclosure(item):
+        a, b = item["interval"]
+        # Even an already narrow enclosure may share a rational endpoint.
+        min_width = min((b - a) / 2, Fraction(1, 2) ** 100)
+        item["interval"] = refine_interval(
+            item["poly"], a, b, max_iter=max_refine, min_width=min_width
+        )
 
     # sort-scan loop: on overlap, equality-check first (merge) else refine the
     # wider interval, until all intervals are mutually disjoint and sorted.
@@ -175,15 +180,11 @@ def certified_sort_and_merge(cross_items, max_refine=300):
             a2, b2 = items[i + 1]["interval"]
             if b1 < a2:
                 continue
-            if b1 == a2:
-                # touching endpoints: separate intervals unless BOTH are the
-                # same degenerate point (identical exact rational root), which
-                # must go through the equality check below
-                if not (a1 == b1 == a2 == b2):
-                    continue
-            # overlap: exact equality-possibility check BEFORE refinement
-            stats["gcd_equal_checks"] += 1
-            if _same_root(items[i], items[i + 1]):
+            # A nondegenerate enclosure isolates its root in its interior.
+            # Adjacent enclosures that only share an edge still need a gap.
+            can_share_root = b1 > a2 or a1 == b1 == a2 == b2
+            stats["gcd_equal_checks"] += int(can_share_root)
+            if can_share_root and _same_root(items[i], items[i + 1]):
                 # identical algebraic root: merge, keep all contributing pairs
                 lo = max(a1, a2)
                 hi = min(b1, b2)
@@ -194,14 +195,8 @@ def certified_sort_and_merge(cross_items, max_refine=300):
                 refined_any = True
                 break
             # different roots: refine the wider interval (exact Sturm bisection)
-            if (b1 - a1) >= (b2 - a2):
-                a1, b1 = refine_interval(items[i]["poly"], a1, b1,
-                                         max_iter=max_refine)
-                items[i]["interval"] = (a1, b1)
-            else:
-                a2, b2 = refine_interval(items[i + 1]["poly"], a2, b2,
-                                         max_iter=max_refine)
-                items[i + 1]["interval"] = (a2, b2)
+            wider = items[i] if (b1 - a1) >= (b2 - a2) else items[i + 1]
+            _refine_enclosure(wider)
             stats["refines"] += 1
             refined_any = True
             if stats["refines"] > 10 * max_refine:
@@ -209,6 +204,15 @@ def certified_sort_and_merge(cross_items, max_refine=300):
             break
         if not refined_any:
             break
+    if items:
+        for item, edge, index in ((items[0], Z, 0), (items[-1], ONE, 1)):
+            while item["interval"][index] == edge:
+                if item["interval"][0] == item["interval"][1]:
+                    raise ValueError("an endpoint root cannot bound a crossing regime")
+                _refine_enclosure(item)
+                stats["refines"] += 1
+                if stats["refines"] > 10 * max_refine:
+                    raise RuntimeError("crossing enclosure does not separate from path endpoint")
     for it in items:
         it["info"] = tuple(it["info_list"])
     return items, stats
@@ -243,6 +247,29 @@ def weak_ranking(poly, designs, lam):
         else:
             groups.append([d])
     return groups
+
+
+def regime_ranking(poly, designs, iv_lo, iv_hi):
+    """Return a rational witness and its ranking within a crossing-free regime.
+
+    The certified crossing enclosures leave a nonempty rational gap. Within
+    that gap a tie between distinct polynomials is an isolated point event.
+    Halving toward the lower bound tests distinct interior rationals, so the
+    finite set of such ties cannot block the search. Identical polynomials
+    retain their tie for every witness.
+    """
+    lower = Z if iv_lo is None else iv_lo[1]
+    upper = ONE if iv_hi is None else iv_hi[0]
+    if not lower < upper:
+        raise ValueError("crossing enclosures must leave a positive rational gap")
+    coefficients = {d: tuple(trim(list(poly[d]) or [Z])) for d in designs}
+    lam = rational_between_iv(iv_lo, iv_hi)
+    while True:
+        groups = weak_ranking(poly, designs, lam)
+        if all(coefficients[d] == coefficients[group[0]]
+               for group in groups for d in group[1:]):
+            return lam, groups
+        lam = (lower + lam) / 2
 
 
 def family_regimes_from_polys(poly, designs, metric="MED"):
@@ -306,8 +333,7 @@ def family_regimes_from_polys(poly, designs, metric="MED"):
     regimes = []
     ivs = [None] + [m["interval"] for m in distinct] + [None]
     for i in range(len(ivs) - 1):
-        lam = rational_between_iv(ivs[i], ivs[i + 1])
-        groups = weak_ranking(poly, designs, lam)
+        lam, groups = regime_ranking(poly, designs, ivs[i], ivs[i + 1])
         lo_s = "0" if ivs[i] is None else str((ivs[i][0] + ivs[i][1]) / 2)
         hi_s = "1" if ivs[i + 1] is None else str((ivs[i + 1][0] + ivs[i + 1][1]) / 2)
         regimes.append({"interval": [lo_s, hi_s],

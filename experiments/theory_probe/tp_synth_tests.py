@@ -19,7 +19,7 @@ import tp_paths  # noqa: E402
 import sympy as sp  # noqa: E402
 from tp1_poly import exact_roots, roots_in_unit, eval_poly  # noqa: E402
 from tp2_round2 import (rational_between, weak_ranking, family_regimes_from_polys,
-                        certified_sort_and_merge)  # noqa: E402
+                        certified_sort_and_merge, regime_ranking)  # noqa: E402
 from tp1_poly import isolate_intervals, _count_open  # noqa: E402
 
 Z = Fraction(0, 1)
@@ -318,6 +318,63 @@ def run():
     print("T11 shared irrational root:", t11["pass"],
           "| distinct:", t11["n_distinct"],
           "| contrib:", t11["contrib_counts"], flush=True)
+
+    # T12: the midpoint of the sole regime is a point tie. An identical
+    # polynomial, including an alternative trailing-zero encoding, stays tied.
+    half = Fraction(1, 2)
+    polynomials = {"A": [ONE], "B": [Fraction(5, 4), -ONE, ONE], "C": [ONE, Z]}
+    family = family_regimes_from_polys(polynomials, list(polynomials))
+    regime, = family["regimes"]
+    t12 = (
+        weak_ranking(polynomials, list(polynomials), half) == [["A", "B", "C"]]
+        and family["n_distinct_transition_points"] == 0
+        and family["n_touching_points"] == 2
+        and Fraction(regime["test_lambda"]) != half
+        and regime["ranking"] == [["A", "C"], ["B"]]
+    )
+    res["T12_midpoint_tie"] = {"pass": t12, "regime": regime}
+    ok_all = ok_all and t12
+    print("T12 midpoint tie:", t12, "|", regime, flush=True)
+
+    # T13: a tangency in the middle of a regime with crossings on both sides.
+    left, right = Fraction(1, 4), Fraction(3, 4)
+    offset = coeffs_from_factors([(left, 1), (half, 2), (right, 1)])
+    offset[0] += ONE
+    family = family_regimes_from_polys({"A": [ONE], "B": offset}, ["A", "B"])
+    first, middle, last = family["regimes"]
+    q = Fraction(middle["test_lambda"])
+    t13 = (
+        family["n_distinct_transition_points"] == 2
+        and family["n_touching_points"] == 1
+        and left < q < right and q != half
+        and [r["ranking"][0] for r in (first, middle, last)] == [["A"], ["B"], ["A"]]
+    )
+    res["T13_tangency_between_crossings"] = {"pass": t13, "regimes": family["regimes"]}
+    ok_all = ok_all and t13
+    print("T13 tangency between crossings:", t13, "| witness:", q, flush=True)
+
+    # T14: skip two successive isolated ties, 1/2 and 1/4, without losing
+    # an identical-polynomial tie. Shared enclosure edges leave a safe gap.
+    offset = coeffs_from_factors([(half, 2), (left, 2)])
+    q, groups = regime_ranking({"A": [Z], "B": offset, "C": [Z, Z]}, ["A", "B", "C"], None, None)
+    boxed = [
+        {"poly": sp.Poly(x - sp.Rational(1, 2), x),
+         "interval": (Z, Fraction(2, 3)), "info": "left"},
+        {"poly": sp.Poly(4*x**2 - 3, x),
+         "interval": (Fraction(2, 3), ONE), "info": "right"},
+    ]
+    separated, _ = certified_sort_and_merge(boxed)
+    (a, b), (c, d) = [item["interval"] for item in separated]
+    shared_box = (Fraction(2, 3), Fraction(9, 10))
+    other = {"poly": sp.Poly((4*x**2 - 3)*(x + 1), x),
+             "interval": shared_box, "info": "shared"}
+    merged, _ = certified_sort_and_merge([{**boxed[1], "interval": shared_box}, other])
+    t14 = (q == Fraction(1, 8) and groups == [["A", "C"], ["B"]]
+           and Z < a <= b < c <= d < ONE and len(merged) == 1
+           and set(merged[0]["info"]) == {"right", "shared"})
+    res["T14_repeated_veto_and_enclosures"] = {"pass": t14, "witness": str(q)}
+    ok_all = ok_all and t14
+    print("T14 repeated ties and enclosure bounds:", t14, flush=True)
 
     res["overall"] = "PASS" if ok_all else "FAIL"
     out = tp_paths.out_dir() / "tp_synth_results.json"
