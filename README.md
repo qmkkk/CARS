@@ -43,7 +43,7 @@ margin
 ```
 
 is an exact polynomial in `λ`, and the *ranking transitions* of the pair are
-exactly the roots of `Δ_AB` inside `(0, 1)`. CARS isolates those roots with
+the sign-changing roots of `Δ_AB` inside `(0, 1)`. CARS isolates those roots with
 certified exact arithmetic (Sturm sequences via `sympy`), classifies them
 (crossing vs. touching), merges shared roots across pairs with exact
 gcd/interval logic, and derives per-path "family regimes": maximal `λ`
@@ -60,12 +60,12 @@ hints.
   no numerical root finding.
 - **Stable ranking regimes** — for each frozen path × metric, the maximal
   intervals of `λ` on which the full ranking of the design family is invariant,
-  with an explicit ranking per interval.
+  with an explicit ranking per interval and isolated point ties recorded separately.
 - **Multi-flip pairs** — pairs of designs whose relative order flips more than
   once along a path (e.g., 10 pairs at 64-bit `Rnew` MED, 2 crossings each).
-- **Top-1 switching** — detection of when the *best* design changes (a strictly
-  weaker phenomenon than pairwise instability: 65 pairwise crossings at 16-bit
-  produce only 1 top-1 switch; 19 crossings at 64-bit produce none).
+- **Top-1 switching** — detection of changes in the minimum-error design. On the Rnew
+  MED path, the 16-bit family has 13 crossing locations and one winner switch.
+  The 64-bit family has 23 crossing locations and no winner switch.
 - **Endpoint ties** — exact detection of pairs that tie at the path endpoints
   `λ ∈ {0, 1}` (e.g., all structured paths share the `D0` endpoint).
 - **Certified shared-root handling** — exact gcd-based equality checks before
@@ -169,10 +169,15 @@ python experiments/theory_probe/tp_synth_tests.py
 
 # 3. Run the smoke/regression checks S1–S5 (12-bit exhaustive-vs-compiled etc.)
 python experiments/theory_probe/tp_smoke.py
+
+# 4. Compare the raw adders with the published ER and magnitude-bit miters
+python src/check_miter_consistency.py
 ```
 
-All three are exact-arithmetic only and complete in seconds to a few minutes
-(no external tools, no network, no compilation).
+These checks use exact arithmetic and run without network access or external
+compilers. The miter check defaults to 500 input pairs per candidate, using the
+same pairs across candidates at each width. A shorter smoke check can use
+`--samples 16`.
 
 ## 7. Reproducing the Experiments
 
@@ -276,6 +281,15 @@ regime semantics, all exact:
 - S3 D0–D5 authoritative endpoints vs. the frozen REMV-Ax v2 tables;
 - S4 main-case root `Δ_MED(λ) = 0` at `0.303626883785739420486452162361…`;
 - S5 12-bit family regimes (D0→D1 MED: 1 transition pair, 1 point, 2 stable intervals).
+
+**Raw-adder and miter consistency.** The BLIF simulator and the CNF gate
+encoder support both on-set and off-set covers. An off-set cover lists
+patterns that produce a zero, and uncovered inputs therefore produce a one.
+The consistency command evaluates the raw netlist, computes the absolute
+difference from exact addition, and compares the resulting error flag and
+magnitude with the published miters at 16, 32 and 64 bits. This is a
+deterministic sampled check, separate from the exact path certificates.
+[Berkeley BLIF format](https://www.cs.columbia.edu/~cs6861/sis/blif/).
 
 Validation against the frozen campaign:
 - 1396/1396 jobs `DONE`, `FAILED=0` (`python src/formal_runner.py --status`);

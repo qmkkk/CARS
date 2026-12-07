@@ -1,7 +1,7 @@
 """Minimal BLIF simulator for exhaustive ground truth.
 
 Handles the two BLIF dialects used by VACSEM:
-  - `.names <inputs...> <output>` truth-table rows ("11 1", "00 1", "-0 1", ...)
+  - `.names <inputs...> <output>` on-set and off-set covers
   - `.gate <name> a=<in> b=<in> O=<out>` gate lines (inv1, and2, or2, nand2,
     nor2, xor2, xnor2, buf, and3, or3, ...), with negation encoded as
     `a=!<sig>` (used by ABC output).
@@ -54,7 +54,8 @@ class Blif:
                 rows = []
                 i += 1
                 while i < len(lines) and lines[i] and not lines[i].startswith("."):
-                    pat, val = lines[i].split()
+                    fields = lines[i].split()
+                    pat, val = fields if ins else ("", fields[0])
                     rows.append((pat, int(val)))
                     i += 1
                 self.names.append((ins, outs, rows))
@@ -80,21 +81,19 @@ class Blif:
         """assign: {input name: 0/1} -> {signal: 0/1} including outputs."""
         vals: Dict[str, int] = dict(assign)
         for ins, outs, rows in self.names:
-            if not ins:
-                vals[outs] = rows[0][1]
+            if not rows:
+                vals[outs] = 0
                 continue
             a = [vals[x] for x in ins]
-            v = 0
+            # An all-zero cover lists the input patterns for which the output is 0.
+            covered_value = int(any(value == 1 for _, value in rows))
+            v = 1 - covered_value
             for pat, val in rows:
-                ok = True
-                for ai, p in zip(a, pat):
-                    if p == "-":
-                        continue
-                    if int(p) != ai:
-                        ok = False
-                        break
-                if ok:
-                    v |= val        # BLIF .names = OR of all matching rows
+                if val == covered_value and all(
+                    p == "-" or int(p) == ai for ai, p in zip(a, pat)
+                ):
+                    v = covered_value
+                    break
             vals[outs] = v
         for gname, args, out in self.gates:
             a = []

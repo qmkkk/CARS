@@ -430,7 +430,7 @@ def write_cnfs(design_name, outdir=CNFDIR):
 
 # ---------------------------------------------------------------------------
 # BLIF input support (VACSEM official BLIF, arbitrary width) — FORMAL CAMPAIGN
-# Semantics: .names <ins> <out> rows  =  out = OR of matching rows (val=1).
+# An on-set cover describes the output directly. An off-set cover is inverted.
 # A 2-input single-row table encodes one AND-of-literals (match pattern).
 # ---------------------------------------------------------------------------
 
@@ -461,7 +461,9 @@ def _blif_names_table(blif_path):
             i += 1
             while i < len(lines) and lines[i] and not lines[i].startswith("."):
                 parts = lines[i].split()
-                if len(parts) == 2:
+                if not ins and len(parts) == 1:
+                    rows.append(("", int(parts[0])))
+                elif len(parts) == 2:
                     rows.append((parts[0], int(parts[1])))
                 i += 1
             tables.append((ins, outs, rows))
@@ -489,12 +491,14 @@ def _or_all(net, lits):
 
 
 def _blif_gate(net, ins, rows, defined):
-    """Encode one .names table as a gate variable (OR of matching val=1 rows)."""
+    """Encode the union of matching rows, complementing an off-set cover."""
     if not ins:
         return net.const1 if rows and rows[0][1] == 1 else net.const0
+    off_set = bool(rows) and all(val == 0 for _, val in rows)
+    covered_value = 0 if off_set else 1
     lits = []
     for pat, val in rows:
-        if val == 0:
+        if val != covered_value:
             continue
         terms = []
         for name, ch in zip(ins, pat):
@@ -503,7 +507,8 @@ def _blif_gate(net, ins, rows, defined):
             var = defined[name]
             terms.append(var if ch == "1" else net.mk("not", var))
         lits.append(_and_all(net, terms))
-    return _or_all(net, lits)
+    cover = _or_all(net, lits)
+    return net.mk("not", cover) if off_set else cover
 
 
 def _blif_signal_var(net, name, width):
@@ -638,11 +643,9 @@ def build_miter_net(blif_path, n_pi, output_names):
     for i, inp in enumerate(b.inputs):
         defined[inp] = net.lit(i)
     # .names tables first (if any)
-    for ins, outs, rows in b.names:
+    for ins, out, rows in b.names:
         if all(x in defined for x in ins):
-            var = _blif_gate(net, ins, rows, defined)
-            for o in outs:
-                defined[o] = var
+            defined[out] = _blif_gate(net, ins, rows, defined)
     # .gate elements, topological
     remaining = list(b.gates)
     while remaining:
